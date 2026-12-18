@@ -37,7 +37,7 @@ def is_safe_readonly_select(sql: str, dialect: str = "duckdb") -> tuple[bool, st
     """Parse SQL with sqlglot and allow ONLY a single read-only query (SELECT/UNION/INTERSECT/EXCEPT)."""
     try:
         statements = sqlglot.parse(sql, read=dialect)
-    except sqlglot.errors.ParseError:
+    except (sqlglot.errors.SqlglotError, ValueError, IndexError):
         return False, "sql_syntax_error"
 
     statements = [s for s in statements if s is not None]

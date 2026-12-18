@@ -165,9 +165,13 @@ _MOCK_POOL = [
 
 
 def extract_sql(raw_text: str) -> str:
-    """Pull SQL out of ```sql ... ``` fences if the LLM wrapped its answer."""
+    """Pull SQL out of ```sql ... ``` fences (handles truncated unclosed fences too)."""
     match = re.search(r"```(?:sql)?\s*(.*?)```", raw_text, flags=re.IGNORECASE | re.DOTALL)
-    sql = match.group(1) if match else raw_text
+    if match:
+        sql = match.group(1)
+    else:
+        sql = re.sub(r"^\s*```(?:sql)?\s*", "", raw_text, flags=re.IGNORECASE)
+        sql = re.sub(r"```\s*$", "", sql)
     return sql.strip().rstrip(";").strip()
 
 

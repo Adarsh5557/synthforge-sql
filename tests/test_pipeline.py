@@ -235,3 +235,8 @@ def test_sqlite_spider_loader_and_readonly_execution(tmp_path: Path):
     ok, _ = is_safe_readonly_select("SELECT id FROM items INTERSECT SELECT id FROM items", dialect="sqlite")
     assert ok
 
+    # Unclosed backtick triggers sqlglot TokenError; must return False instead of crashing!
+    ok_bad, reason = is_safe_readonly_select("SELECT `unclosed FROM items WHERE x = 'abc", dialect="sqlite")
+    assert not ok_bad and reason == "sql_syntax_error"
+    assert extract_sql("```sql\nSELECT 1 FROM items") == "SELECT 1 FROM items"
+

@@ -128,48 +128,54 @@ else
   echo "[Skip] ${RUN_DIR}/eval_base.json already exists."
 fi
 
-python -m src.train_ablation \
-  --model-name "${STUDENT_MODEL}" \
-  --train-jsonl "${RUN_DIR}/01_raw_sft_baseline.jsonl" \
-  --max-samples 1000 \
-  --epochs 2 --batch-size 4 --grad-accum 4 --lr 1e-4 --seed 42 \
-  --output-dir checkpoints/raw_1000
-cp checkpoints/raw_1000/train_metrics.json "${RUN_DIR}/train_raw_1000.json"
-python -m src.eval_sql \
-  --model-path "${STUDENT_MODEL}" \
-  --adapter-path checkpoints/raw_1000 \
-  --spider-dir "${SPIDER_DIR}" \
-  --batch-size 32 \
-  --output-json "${RUN_DIR}/eval_raw_1000.json"
-upload_run
+if [ ! -f "${RUN_DIR}/eval_raw_1000.json" ]; then
+  python -m src.train_ablation \
+    --model-name "${STUDENT_MODEL}" \
+    --train-jsonl "${RUN_DIR}/01_raw_sft_baseline.jsonl" \
+    --max-samples 1000 \
+    --epochs 2 --batch-size 4 --grad-accum 4 --lr 1e-4 --seed 42 \
+    --output-dir checkpoints/raw_1000
+  cp checkpoints/raw_1000/train_metrics.json "${RUN_DIR}/train_raw_1000.json"
+  python -m src.eval_sql \
+    --model-path "${STUDENT_MODEL}" \
+    --adapter-path checkpoints/raw_1000 \
+    --spider-dir "${SPIDER_DIR}" \
+    --batch-size 64 \
+    --output-json "${RUN_DIR}/eval_raw_1000.json"
+  upload_run
+fi
 
-python -m src.train_ablation \
-  --model-name "${STUDENT_MODEL}" \
-  --train-jsonl "${RUN_DIR}/01_raw_sft_baseline.jsonl" \
-  --epochs 2 --batch-size 4 --grad-accum 4 --lr 1e-4 --seed 42 \
-  --output-dir checkpoints/raw_all
-cp checkpoints/raw_all/train_metrics.json "${RUN_DIR}/train_raw_all.json"
-python -m src.eval_sql \
-  --model-path "${STUDENT_MODEL}" \
-  --adapter-path checkpoints/raw_all \
-  --spider-dir "${SPIDER_DIR}" \
-  --batch-size 32 \
-  --output-json "${RUN_DIR}/eval_raw_all.json"
-upload_run
+if [ ! -f "${RUN_DIR}/eval_raw_all.json" ]; then
+  python -m src.train_ablation \
+    --model-name "${STUDENT_MODEL}" \
+    --train-jsonl "${RUN_DIR}/01_raw_sft_baseline.jsonl" \
+    --epochs 2 --batch-size 4 --grad-accum 4 --lr 1e-4 --seed 42 \
+    --output-dir checkpoints/raw_all
+  cp checkpoints/raw_all/train_metrics.json "${RUN_DIR}/train_raw_all.json"
+  python -m src.eval_sql \
+    --model-path "${STUDENT_MODEL}" \
+    --adapter-path checkpoints/raw_all \
+    --spider-dir "${SPIDER_DIR}" \
+    --batch-size 64 \
+    --output-json "${RUN_DIR}/eval_raw_all.json"
+  upload_run
+fi
 
-python -m src.train_ablation \
-  --model-name "${STUDENT_MODEL}" \
-  --train-jsonl "${RUN_DIR}/07_curated_sft_train.jsonl" \
-  --max-samples 1000 \
-  --epochs 2 --batch-size 4 --grad-accum 4 --lr 1e-4 --seed 42 \
-  --output-dir checkpoints/curated
-cp checkpoints/curated/train_metrics.json "${RUN_DIR}/train_curated.json"
-python -m src.eval_sql \
-  --model-path "${STUDENT_MODEL}" \
-  --adapter-path checkpoints/curated \
-  --spider-dir "${SPIDER_DIR}" \
-  --batch-size 32 \
-  --output-json "${RUN_DIR}/eval_curated.json"
+if [ ! -f "${RUN_DIR}/eval_curated.json" ]; then
+  python -m src.train_ablation \
+    --model-name "${STUDENT_MODEL}" \
+    --train-jsonl "${RUN_DIR}/07_curated_sft_train.jsonl" \
+    --max-samples 1000 \
+    --epochs 2 --batch-size 4 --grad-accum 4 --lr 1e-4 --seed 42 \
+    --output-dir checkpoints/curated
+  cp checkpoints/curated/train_metrics.json "${RUN_DIR}/train_curated.json"
+  python -m src.eval_sql \
+    --model-path "${STUDENT_MODEL}" \
+    --adapter-path checkpoints/curated \
+    --spider-dir "${SPIDER_DIR}" \
+    --batch-size 64 \
+    --output-json "${RUN_DIR}/eval_curated.json"
+fi
 
 echo "=== [6/6] Plotting ablation comparison & uploading final artifacts ==="
 python -m src.plot_ablation \

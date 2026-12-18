@@ -33,7 +33,10 @@ def evaluate_predictions(
         if gold_res["ok"]:
             gold_ok_count += 1
 
-        safe, ast_reason = is_safe_readonly_select(pred_sql, dialect=dialect)
+        try:
+            safe, ast_reason = is_safe_readonly_select(pred_sql, dialect=dialect)
+        except Exception as exc:
+            safe, ast_reason = False, f"parse_error: {str(exc)[:120]}"
         if not safe:
             is_ok = False
             reason = ast_reason
@@ -100,7 +103,7 @@ def _generate_with_hf(
     if adapter_path:
         from peft import PeftModel
 
-        model = PeftModel.from_pretrained(model, adapter_path)
+        model = PeftModel.from_pretrained(model, adapter_path).merge_and_unload()
     model.eval()
 
     sys_prompt = get_system_prompt(dialect)
@@ -196,12 +199,14 @@ def main() -> None:
         batch_size=args.batch_size,
         max_new_tokens=args.max_new_tokens,
     )
+    out_path = Path(args.output_json)
+    save_json({"predictions": preds}, out_path.with_suffix(".preds.json"))
     report = evaluate_predictions(examples, preds, dialect=dialect)
     report["benchmark"] = benchmark
     report["dialect"] = dialect
     report["model_path"] = args.model_path
     report["adapter_path"] = args.adapter_path
-    save_json(report, Path(args.output_json))
+    save_json(report, out_path)
     print(
         f"[Eval:{benchmark}] Exec Acc = {report['execution_accuracy']*100:.2f}% "
         f"({report['correct']}/{report['total']}, gold_ok={report['gold_exec_ok']}) | "
