@@ -39,7 +39,7 @@ pip install -q uv
 if [ "${SKIP_GEN}" = "1" ]; then
   pip uninstall -y -q torchvision torchaudio || true
   uv pip install --python "$(which python)" --no-cache \
-    torch transformers peft accelerate datasets huggingface_hub \
+    "torch>=2.6" "jinja2>=3.1.6" transformers peft accelerate datasets huggingface_hub \
     duckdb pyarrow sqlglot pyyaml pydantic httpx scikit-learn datasketch numpy matplotlib
   echo "=== [2-4/6] Downloading existing ${RUN_NAME} artifacts + Spider dev DBs ==="
   python -c "
