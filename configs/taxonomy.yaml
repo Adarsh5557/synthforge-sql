@@ -1,0 +1,28 @@
+# Combinatorial grid used to force diverse SQL questions (prevents mode collapse).
+
+topics:
+  - name: "filtering_and_sorting"
+    description: "WHERE clauses, NULL handling, date ranges, IN/BETWEEN, ORDER BY, LIMIT"
+  - name: "aggregation_and_grouping"
+    description: "COUNT, SUM, AVG, MIN, MAX, GROUP BY, HAVING, conditional SUM(CASE WHEN ...)"
+  - name: "multi_table_joins"
+    description: "INNER JOIN, LEFT JOIN (including zero-match rows), self-joins"
+  - name: "window_functions"
+    description: "ROW_NUMBER, RANK, DENSE_RANK, LAG/LEAD, running totals, PARTITION BY"
+  - name: "ctes_and_subqueries"
+    description: "WITH CTEs, scalar subqueries, EXISTS/NOT EXISTS, top-N per group"
+  - name: "edge_cases_and_data_quality"
+    description: "COALESCE for NULLs, duplicate handling with DISTINCT, tie-breaking, division by zero"
+
+difficulties:
+  - "easy"
+  - "medium"
+  - "hard"
+
+# Mutation strategies inspired by Evol-Instruct (WizardLM).
+evol_rules:
+  - "Add a realistic status or exclusion filter (e.g., excluding refunded/cancelled records)."
+  - "Add a time-window condition using dates in the table."
+  - "Ask for a top-N or per-group ranking with clear tie-breaking."
+  - "Require explicit handling of NULL values or rows with zero matches (LEFT JOIN + COALESCE)."
+  - "Add a secondary comparison, ratio, or percentage metric."

@@ -1,0 +1,160 @@
+# Strictly held-out evaluation benchmark (25 hand-verified questions, 5 per database).
+# NEVER used during generation. Used ONLY for:
+#   1. Stage 4: Benchmark Decontamination (removes any leaky training row)
+#   2. Downstream Ablation Eval (compares Base vs Raw-SFT vs Curated-SFT)
+
+examples:
+  # --- ecommerce (5) ---
+  - id: "eval_ecom_1"
+    schema: "ecommerce"
+    difficulty: "easy"
+    question: "Return the names and cities of all customers who signed up in 2025, ordered by name."
+    gold_sql: "SELECT name, city FROM customers WHERE EXTRACT(YEAR FROM signup_date) = 2025 ORDER BY name ASC"
+
+  - id: "eval_ecom_2"
+    schema: "ecommerce"
+    difficulty: "medium"
+    question: "Show every customer name and their count of non-refunded orders, including customers with zero orders, ordered by count descending then name."
+    gold_sql: "SELECT c.name, COUNT(o.order_id) AS order_count FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id AND o.status != 'refunded' GROUP BY c.customer_id, c.name ORDER BY order_count DESC, c.name ASC"
+
+  - id: "eval_ecom_3"
+    schema: "ecommerce"
+    difficulty: "medium"
+    question: "Compute the net sales amount per city excluding refunded and cancelled orders, treating NULL amounts as 0, sorted by net sales descending."
+    gold_sql: "SELECT c.city, COALESCE(SUM(o.amount), 0) AS net_sales FROM customers c JOIN orders o ON c.customer_id = o.customer_id WHERE o.status NOT IN ('refunded', 'cancelled') GROUP BY c.city ORDER BY net_sales DESC, c.city ASC"
+
+  - id: "eval_ecom_4"
+    schema: "ecommerce"
+    difficulty: "hard"
+    question: "Find the single highest-revenue product (by quantity times unit_price) across completed orders only."
+    gold_sql: "SELECT p.product_name, SUM(oi.quantity * oi.unit_price) AS revenue FROM products p JOIN order_items oi ON p.product_id = oi.product_id JOIN orders o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY p.product_id, p.product_name ORDER BY revenue DESC, p.product_name ASC LIMIT 1"
+
+  - id: "eval_ecom_5"
+    schema: "ecommerce"
+    difficulty: "hard"
+    question: "List products that have never appeared in any completed order, sorted by product name."
+    gold_sql: "SELECT p.product_name FROM products p WHERE NOT EXISTS (SELECT 1 FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE oi.product_id = p.product_id AND o.status = 'completed') ORDER BY p.product_name ASC"
+
+  # --- saas (5) ---
+  - id: "eval_saas_1"
+    schema: "saas"
+    difficulty: "easy"
+    question: "Find the total number of distinct event types recorded in usage_events."
+    gold_sql: "SELECT COUNT(DISTINCT event_type) AS unique_events FROM usage_events"
+
+  - id: "eval_saas_2"
+    schema: "saas"
+    difficulty: "medium"
+    question: "Show all accounts and their total usage event count, including accounts with zero events, ordered by count descending then company name."
+    gold_sql: "SELECT a.company_name, COUNT(u.event_id) AS event_count FROM accounts a LEFT JOIN usage_events u ON a.account_id = u.account_id GROUP BY a.account_id, a.company_name ORDER BY event_count DESC, a.company_name ASC"
+
+  - id: "eval_saas_3"
+    schema: "saas"
+    difficulty: "medium"
+    question: "List each plan name and the percentage of subscriptions on that plan that are churned, rounded to 2 decimals, ordered by plan name."
+    gold_sql: "SELECT plan_name, ROUND(100.0 * SUM(CASE WHEN status = 'churned' THEN 1 ELSE 0 END) / COUNT(*), 2) AS churn_pct FROM subscriptions GROUP BY plan_name ORDER BY plan_name ASC"
+
+  - id: "eval_saas_4"
+    schema: "saas"
+    difficulty: "hard"
+    question: "Find accounts that have an active subscription yet have logged zero usage events, sorted by company name."
+    gold_sql: "SELECT DISTINCT a.company_name FROM accounts a JOIN subscriptions s ON a.account_id = s.account_id WHERE s.status = 'active' AND NOT EXISTS (SELECT 1 FROM usage_events u WHERE u.account_id = a.account_id) ORDER BY a.company_name ASC"
+
+  - id: "eval_saas_5"
+    schema: "saas"
+    difficulty: "hard"
+    question: "Compute the running cumulative paid invoice revenue ordered by invoice_date and invoice_id."
+    gold_sql: "SELECT invoice_id, invoice_date, SUM(amount) OVER (ORDER BY invoice_date ASC, invoice_id ASC) AS cumulative_rev FROM invoices WHERE paid = TRUE ORDER BY invoice_date ASC, invoice_id ASC"
+
+  # --- school (5) ---
+  - id: "eval_school_1"
+    schema: "school"
+    difficulty: "easy"
+    question: "Count how many exam records are missing a score (NULL score)."
+    gold_sql: "SELECT COUNT(*) AS missing_scores FROM exams WHERE score IS NULL"
+
+  - id: "eval_school_2"
+    schema: "school"
+    difficulty: "medium"
+    question: "Find students who scored 85 or higher in Math, showing student name and score ordered by score descending."
+    gold_sql: "SELECT s.name, ex.score FROM students s JOIN exams ex ON s.student_id = ex.student_id JOIN courses c ON ex.course_id = c.course_id WHERE c.title = 'Math' AND ex.score >= 85 ORDER BY ex.score DESC, s.name ASC"
+
+  - id: "eval_school_3"
+    schema: "school"
+    difficulty: "medium"
+    question: "Show each student's name and average non-null exam score (rounded to 2 decimals), only for students who took at least 2 graded exams."
+    gold_sql: "SELECT s.name, ROUND(AVG(ex.score), 2) AS avg_score FROM students s JOIN exams ex ON s.student_id = ex.student_id WHERE ex.score IS NOT NULL GROUP BY s.student_id, s.name HAVING COUNT(ex.score) >= 2 ORDER BY avg_score DESC, s.name ASC"
+
+  - id: "eval_school_4"
+    schema: "school"
+    difficulty: "hard"
+    question: "List the top-scoring student in each course (excluding NULL scores), breaking ties alphabetically by student name."
+    gold_sql: "WITH ranked AS (SELECT c.title, s.name, ex.score, ROW_NUMBER() OVER (PARTITION BY c.course_id ORDER BY ex.score DESC, s.name ASC) AS rn FROM exams ex JOIN students s ON ex.student_id = s.student_id JOIN courses c ON ex.course_id = c.course_id WHERE ex.score IS NOT NULL) SELECT title, name, score FROM ranked WHERE rn = 1 ORDER BY title ASC"
+
+  - id: "eval_school_5"
+    schema: "school"
+    difficulty: "hard"
+    question: "Find students who are enrolled in a course but have no exam record for that course, ordered by student name then course title."
+    gold_sql: "SELECT s.name, c.title FROM enrollments e JOIN students s ON e.student_id = s.student_id JOIN courses c ON e.course_id = c.course_id WHERE NOT EXISTS (SELECT 1 FROM exams ex WHERE ex.student_id = e.student_id AND ex.course_id = e.course_id) ORDER BY s.name ASC, c.title ASC"
+
+  # --- hospital (5) ---
+  - id: "eval_hosp_1"
+    schema: "hospital"
+    difficulty: "easy"
+    question: "List the names of doctors whose specialty is Cardiology, ordered alphabetically."
+    gold_sql: "SELECT doctor_name FROM doctors WHERE specialty = 'Cardiology' ORDER BY doctor_name ASC"
+
+  - id: "eval_hosp_2"
+    schema: "hospital"
+    difficulty: "medium"
+    question: "Count appointments per doctor including doctors with zero appointments, showing doctor name and count sorted descending then by name."
+    gold_sql: "SELECT d.doctor_name, COUNT(a.appointment_id) AS appt_count FROM doctors d LEFT JOIN appointments a ON d.doctor_id = a.doctor_id GROUP BY d.doctor_id, d.doctor_name ORDER BY appt_count DESC, d.doctor_name ASC"
+
+  - id: "eval_hosp_3"
+    schema: "hospital"
+    difficulty: "medium"
+    question: "Show the average bill amount for paid vs unpaid bills, rounded to 2 decimals, ordered by paid status."
+    gold_sql: "SELECT paid, ROUND(AVG(amount), 2) AS avg_bill FROM bills GROUP BY paid ORDER BY paid ASC"
+
+  - id: "eval_hosp_4"
+    schema: "hospital"
+    difficulty: "hard"
+    question: "Find patients who have had more than one completed appointment, showing patient name and completed count."
+    gold_sql: "SELECT p.patient_name, COUNT(*) AS completed_count FROM patients p JOIN appointments a ON p.patient_id = a.patient_id WHERE a.status = 'completed' GROUP BY p.patient_id, p.patient_name HAVING COUNT(*) > 1 ORDER BY completed_count DESC, p.patient_name ASC"
+
+  - id: "eval_hosp_5"
+    schema: "hospital"
+    difficulty: "hard"
+    question: "For each specialty, find the total paid revenue and total unpaid revenue, ordered by specialty."
+    gold_sql: "SELECT d.specialty, COALESCE(SUM(CASE WHEN b.paid = TRUE THEN b.amount ELSE 0 END), 0) AS paid_rev, COALESCE(SUM(CASE WHEN b.paid = FALSE THEN b.amount ELSE 0 END), 0) AS unpaid_rev FROM doctors d LEFT JOIN appointments a ON d.doctor_id = a.doctor_id LEFT JOIN bills b ON a.appointment_id = b.appointment_id GROUP BY d.specialty ORDER BY d.specialty ASC"
+
+  # --- hr (5) ---
+  - id: "eval_hr_1"
+    schema: "hr"
+    difficulty: "easy"
+    question: "Find employees who have no manager (manager_id is NULL), ordered by name."
+    gold_sql: "SELECT emp_name FROM employees WHERE manager_id IS NULL ORDER BY emp_name ASC"
+
+  - id: "eval_hr_2"
+    schema: "hr"
+    difficulty: "medium"
+    question: "Show each employee's name and total compensation (base_salary plus bonus, treating NULL bonus as 0), ordered highest first."
+    gold_sql: "SELECT e.emp_name, s.base_salary + COALESCE(s.bonus, 0) AS total_comp FROM employees e JOIN salaries s ON e.emp_id = s.emp_id ORDER BY total_comp DESC, e.emp_name ASC"
+
+  - id: "eval_hr_3"
+    schema: "hr"
+    difficulty: "medium"
+    question: "List each manager's name and how many direct reports they manage, ordered by report count descending then name."
+    gold_sql: "SELECT m.emp_name AS manager_name, COUNT(e.emp_id) AS direct_reports FROM employees m JOIN employees e ON e.manager_id = m.emp_id GROUP BY m.emp_id, m.emp_name ORDER BY direct_reports DESC, m.emp_name ASC"
+
+  - id: "eval_hr_4"
+    schema: "hr"
+    difficulty: "hard"
+    question: "Find employees whose base salary is strictly above their own department's average base salary, ordered by name."
+    gold_sql: "WITH dept_avg AS (SELECT e.dept_id, AVG(s.base_salary) AS avg_sal FROM employees e JOIN salaries s ON e.emp_id = s.emp_id GROUP BY e.dept_id) SELECT e.emp_name, s.base_salary FROM employees e JOIN salaries s ON e.emp_id = s.emp_id JOIN dept_avg da ON e.dept_id = da.dept_id WHERE s.base_salary > da.avg_sal ORDER BY e.emp_name ASC"
+
+  - id: "eval_hr_5"
+    schema: "hr"
+    difficulty: "hard"
+    question: "List departments whose total active project budget exceeds 200000, showing department name and total active budget."
+    gold_sql: "SELECT d.dept_name, SUM(p.budget) AS active_budget FROM departments d JOIN projects p ON d.dept_id = p.dept_id WHERE p.status = 'active' GROUP BY d.dept_id, d.dept_name HAVING SUM(p.budget) > 200000 ORDER BY active_budget DESC, d.dept_name ASC"

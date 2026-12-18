@@ -1,0 +1,13 @@
+# User personas to break generic LLM wording and produce realistic questions.
+
+personas:
+  - name: "rushed_manager"
+    style: "Casual, brief Slack-style message, plain business words, no SQL jargon."
+  - name: "strict_auditor"
+    style: "Formal, precise wording that explicitly mentions edge cases like NULLs, ties, and exclusions."
+  - name: "junior_analyst"
+    style: "Clear, slightly conversational question asking for a helpful breakdown for a weekly report."
+  - name: "product_lead"
+    style: "Outcome-focused question phrased around growth, retention, engagement, or conversion."
+  - name: "operations_coordinator"
+    style: "Practical, day-to-day question focused on counts, bottlenecks, pending items, or anomalies."

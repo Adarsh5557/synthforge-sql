@@ -1,0 +1,113 @@
+# Starter seed questions (3 per database = 15 seeds).
+# Used as input to Prompt Expansion (Step 2) AND directly as verified starter prompts.
+
+seeds:
+  # --- ecommerce ---
+  - seed_id: "seed_ecom_1"
+    schema: "ecommerce"
+    topic: "aggregation_and_grouping"
+    difficulty: "easy"
+    question: "What is the total revenue from completed orders?"
+    gold_sql: "SELECT SUM(amount) AS total_revenue FROM orders WHERE status = 'completed'"
+
+  - seed_id: "seed_ecom_2"
+    schema: "ecommerce"
+    topic: "multi_table_joins"
+    difficulty: "medium"
+    question: "List the top 3 customers by total completed order amount, showing customer name and total spend."
+    gold_sql: "SELECT c.name, SUM(o.amount) AS total_spend FROM customers c JOIN orders o ON c.customer_id = o.customer_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.name ORDER BY total_spend DESC, c.name ASC LIMIT 3"
+
+  - seed_id: "seed_ecom_3"
+    schema: "ecommerce"
+    topic: "aggregation_and_grouping"
+    difficulty: "medium"
+    question: "How many units were sold for each product category?"
+    gold_sql: "SELECT p.category, SUM(oi.quantity) AS units_sold FROM products p JOIN order_items oi ON p.product_id = oi.product_id GROUP BY p.category ORDER BY units_sold DESC, p.category ASC"
+
+  # --- saas ---
+  - seed_id: "seed_saas_1"
+    schema: "saas"
+    topic: "filtering_and_sorting"
+    difficulty: "easy"
+    question: "Count how many subscriptions are currently active."
+    gold_sql: "SELECT COUNT(*) AS active_count FROM subscriptions WHERE status = 'active'"
+
+  - seed_id: "seed_saas_2"
+    schema: "saas"
+    topic: "aggregation_and_grouping"
+    difficulty: "medium"
+    question: "Show total monthly recurring revenue (MRR) grouped by plan name for active subscriptions."
+    gold_sql: "SELECT plan_name, SUM(mrr) AS total_mrr FROM subscriptions WHERE status = 'active' GROUP BY plan_name ORDER BY total_mrr DESC, plan_name ASC"
+
+  - seed_id: "seed_saas_3"
+    schema: "saas"
+    topic: "multi_table_joins"
+    difficulty: "medium"
+    question: "Which accounts have unpaid invoices, and what is the total unpaid amount for each?"
+    gold_sql: "SELECT a.company_name, SUM(i.amount) AS unpaid_total FROM accounts a JOIN invoices i ON a.account_id = i.account_id WHERE i.paid = FALSE GROUP BY a.account_id, a.company_name ORDER BY unpaid_total DESC, a.company_name ASC"
+
+  # --- school ---
+  - seed_id: "seed_school_1"
+    schema: "school"
+    topic: "aggregation_and_grouping"
+    difficulty: "easy"
+    question: "Find the average exam score for each subject."
+    gold_sql: "SELECT c.title, ROUND(AVG(ex.score), 2) AS avg_score FROM courses c JOIN exams ex ON c.course_id = ex.course_id WHERE ex.score IS NOT NULL GROUP BY c.course_id, c.title ORDER BY c.title ASC"
+
+  - seed_id: "seed_school_2"
+    schema: "school"
+    topic: "filtering_and_sorting"
+    difficulty: "easy"
+    question: "List the names of students in grade 10 ordered alphabetically."
+    gold_sql: "SELECT name FROM students WHERE grade = 10 ORDER BY name ASC"
+
+  - seed_id: "seed_school_3"
+    schema: "school"
+    topic: "multi_table_joins"
+    difficulty: "medium"
+    question: "How many students are enrolled in each course?"
+    gold_sql: "SELECT c.title, COUNT(e.student_id) AS student_count FROM courses c LEFT JOIN enrollments e ON c.course_id = e.course_id GROUP BY c.course_id, c.title ORDER BY student_count DESC, c.title ASC"
+
+  # --- hospital ---
+  - seed_id: "seed_hosp_1"
+    schema: "hospital"
+    topic: "filtering_and_sorting"
+    difficulty: "easy"
+    question: "How many appointments were cancelled?"
+    gold_sql: "SELECT COUNT(*) AS cancelled_count FROM appointments WHERE status = 'cancelled'"
+
+  - seed_id: "seed_hosp_2"
+    schema: "hospital"
+    topic: "multi_table_joins"
+    difficulty: "medium"
+    question: "Show the total billed amount per doctor specialty for completed appointments."
+    gold_sql: "SELECT d.specialty, SUM(b.amount) AS total_billed FROM doctors d JOIN appointments a ON d.doctor_id = a.doctor_id JOIN bills b ON a.appointment_id = b.appointment_id WHERE a.status = 'completed' GROUP BY d.specialty ORDER BY total_billed DESC, d.specialty ASC"
+
+  - seed_id: "seed_hosp_3"
+    schema: "hospital"
+    topic: "aggregation_and_grouping"
+    difficulty: "easy"
+    question: "Find the total unpaid hospital bill amount."
+    gold_sql: "SELECT SUM(amount) AS total_unpaid FROM bills WHERE paid = FALSE"
+
+  # --- hr ---
+  - seed_id: "seed_hr_1"
+    schema: "hr"
+    topic: "aggregation_and_grouping"
+    difficulty: "easy"
+    question: "Count the number of employees in each department."
+    gold_sql: "SELECT d.dept_name, COUNT(e.emp_id) AS headcount FROM departments d LEFT JOIN employees e ON d.dept_id = e.dept_id GROUP BY d.dept_id, d.dept_name ORDER BY headcount DESC, d.dept_name ASC"
+
+  - seed_id: "seed_hr_2"
+    schema: "hr"
+    topic: "multi_table_joins"
+    difficulty: "medium"
+    question: "What is the average base salary in each department?"
+    gold_sql: "SELECT d.dept_name, ROUND(AVG(s.base_salary), 2) AS avg_salary FROM departments d JOIN employees e ON d.dept_id = e.dept_id JOIN salaries s ON e.emp_id = s.emp_id GROUP BY d.dept_id, d.dept_name ORDER BY avg_salary DESC, d.dept_name ASC"
+
+  - seed_id: "seed_hr_3"
+    schema: "hr"
+    topic: "filtering_and_sorting"
+    difficulty: "easy"
+    question: "List all active projects with their budget from highest to lowest."
+    gold_sql: "SELECT project_name, budget FROM projects WHERE status = 'active' ORDER BY budget DESC, project_name ASC"

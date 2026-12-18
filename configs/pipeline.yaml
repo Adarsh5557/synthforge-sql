@@ -1,0 +1,75 @@
+# Master configuration for SynthForge-SQL.
+# Edit values here instead of changing Python code.
+
+run_name: "run_v1"
+seed: 42
+output_dir: "artifacts/runs"
+cache_path: "cache/llm_cache.sqlite"
+
+# LLM backend settings:
+#   - "mock"              : offline dummy responses ($0, for testing the pipeline locally)
+#   - "openai_compatible" : works with vLLM, OpenAI, Groq, OpenRouter, Gemini, Ollama
+llm:
+  backend: "mock"
+  base_url: "http://localhost:8000/v1"   # e.g. vLLM server on HF Jobs or https://api.groq.com/openai/v1
+  api_key_env: "OPENAI_API_KEY"          # name of env var holding your API key (unused by mock / local vLLM)
+  expansion_model: "Qwen/Qwen2.5-Coder-14B-Instruct"
+  teacher_model: "Qwen/Qwen2.5-Coder-14B-Instruct"
+  expansion_temperature: 0.9             # higher = more diverse questions
+  teacher_temperature: 0.7               # 0.6-0.9 for diverse SQL candidates (rejection sampling)
+  max_concurrency: 16
+  max_retries: 4
+  timeout_seconds: 60
+  max_cost_usd: 5.0                      # hard budget circuit breaker
+  # Approximate USD per 1M tokens (set to 0.0 when running local/HF Jobs vLLM)
+  cost_per_1m_input_tokens: 0.0
+  cost_per_1m_output_tokens: 0.0
+  prompt_version: "v1"                   # bump this to invalidate old cached responses
+
+# Step 1-3: Synthesis (Prompt Expansion + Batched Generation)
+generation:
+  num_prompts: 30                        # how many expanded prompts to create
+  candidates_per_prompt: 4               # N candidate SQL queries per prompt for execution consensus
+  include_seed_prompts: true             # also generate candidates for the 15 starter seeds
+
+# Stage 1: Format & Heuristic Filters
+heuristics:
+  min_question_chars: 12
+  min_sql_chars: 15
+  max_sql_chars: 1500
+  min_distinct_4gram_ratio: 0.35         # catches "amount, amount, amount..." repetition loops
+
+# Stage 2: PII & Safety
+pii_safety:
+  use_presidio_if_installed: false       # set true if you installed the optional [pii] extra
+  redact_pii: true                       # true = replace emails/phones with <EMAIL>; false = drop row
+
+# Stage 3: 3-Layer Deduplication
+dedup:
+  minhash_threshold: 0.80                # Jaccard similarity threshold (fuzzy lexical dedup)
+  minhash_num_perm: 128
+  minhash_shingle_size: 3                # 3-word shingles
+  semantic_threshold: 0.90               # cosine similarity threshold (SemDeDup)
+  # "tfidf" runs in milliseconds on any CPU with zero downloads.
+  # "sentence-transformers" uses a dense neural model (best for real runs!).
+  embedding_backend: "tfidf"
+  embedding_model: "BAAI/bge-small-en-v1.5"
+
+# Stage 4: Benchmark Decontamination
+decontamination:
+  heldout_path: "configs/heldout_eval.yaml"
+  ngram_size: 10                         # 10-gram (use 13 for longer texts; SQL questions are short)
+  semantic_threshold: 0.85               # drop if cosine similarity to a held-out eval question exceeds this
+
+# Stage 5: Execution Verification & Quality Scoring
+verification:
+  min_consensus: 2                       # at least this many candidates must agree on the same DB result
+  allow_empty_result: false              # set true if you intentionally keep queries returning 0 rows
+  timeout_seconds: 5
+
+# Stage 6: Diversity Sampling & Splitting
+sampling:
+  target_sft_size: 200                   # max SFT examples to keep after DEITA diversity selection
+  diversity_max_cosine: 0.85             # only add a prompt if similarity to already-picked prompts < this
+  val_ratio: 0.15                        # 15% validation split (grouped by prompt so train/val never leak!)
+  dpo_max_length_ratio: 2.5              # avoid DPO pairs where chosen is wildly longer than rejected
