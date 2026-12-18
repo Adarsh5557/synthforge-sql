@@ -1,0 +1,14 @@
+{
+  "model_name": "Qwen/Qwen2.5-1.5B-Instruct",
+  "train_jsonl": "artifacts/runs/spider_v1/07_curated_sft_train.jsonl",
+  "usable_samples": 1000,
+  "skipped_too_long": 0,
+  "epochs": 2,
+  "effective_batch_size": 16,
+  "lr": 0.0001,
+  "epoch_losses": [
+    0.2082,
+    0.1388
+  ],
+  "elapsed_sec": 232.3
+}

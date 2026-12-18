@@ -1,0 +1,102 @@
+{
+  "funnel": [
+    {
+      "stage": "0_generate",
+      "prompts_total": 2600,
+      "candidates_per_prompt": 4,
+      "output_rows": 10400
+    },
+    {
+      "stage": "1_heuristics",
+      "input_rows": 10400,
+      "output_rows": 10367,
+      "dropped_rows": 33,
+      "drop_reasons": {
+        "sql_syntax_error": 16,
+        "multi_or_empty_statement": 9,
+        "truncated_length": 7,
+        "sql_length_out_of_bounds": 1
+      }
+    },
+    {
+      "stage": "2_pii_safety",
+      "presidio_active": false,
+      "input_rows": 10367,
+      "output_rows": 10367,
+      "dropped_rows": 0,
+      "pii_redacted_rows": 20,
+      "pii_entity_counts": {
+        "email": 12,
+        "phone": 8
+      },
+      "drop_reasons": {}
+    },
+    {
+      "stage": "3_dedup",
+      "embedding_backend": "sentence-transformers",
+      "input_prompts": 2597,
+      "output_prompts": 2434,
+      "dropped_prompts": 163,
+      "input_rows": 10367,
+      "output_rows": 9716,
+      "dropped_rows": 651,
+      "drop_reasons": {
+        "semantic_duplicate": 162,
+        "exact_duplicate": 1
+      }
+    },
+    {
+      "stage": "4_decontaminate",
+      "heldout_size": 1059,
+      "input_prompts": 2434,
+      "output_prompts": 2419,
+      "dropped_prompts": 15,
+      "input_rows": 9716,
+      "output_rows": 9656,
+      "dropped_rows": 60,
+      "drop_reasons": {
+        "semantic_benchmark_leak": 15
+      }
+    },
+    {
+      "stage": "5_verify_score",
+      "input_prompts": 2419,
+      "verified_prompts": 1610,
+      "input_rows": 9656,
+      "passed_rows": 5931,
+      "failed_rows": 3725,
+      "output_rows": 5931,
+      "dropped_rows": 3725,
+      "drop_reasons": {
+        "empty_result": 2317,
+        "exec_error": 637,
+        "disagreed_with_consensus": 335,
+        "consensus_tie": 272,
+        "below_min_consensus": 164
+      }
+    },
+    {
+      "stage": "6_sample_split",
+      "input_rows": 1610,
+      "verified_unique_prompts": 1610,
+      "selected_sft_total": 1112,
+      "sft_train": 1001,
+      "sft_val": 111,
+      "dpo_train": 259,
+      "dpo_val": 30,
+      "rlvr_total": 1112,
+      "dropped_rows": 498,
+      "dropped_by_diversity_or_cap": 498,
+      "output_rows": 1112
+    }
+  ],
+  "llm_stats": {
+    "backend": "openai_compatible",
+    "requests": 13000,
+    "cache_hits": 0,
+    "api_calls": 13000,
+    "input_tokens": 5619019,
+    "output_tokens": 726721,
+    "estimated_cost_usd": 0.0
+  }
+}
