@@ -17,10 +17,17 @@ from src.config import DedupConfig, SamplingConfig
 from src.embeddings import embed_texts
 from src.schemas import get_ddl
 
-SYSTEM_PROMPT = (
-    "You are a precise DuckDB SQL analyst. Write a single valid read-only "
-    "SELECT query answering the user's question based on the given schema."
-)
+def get_system_prompt(dialect: str = "duckdb") -> str:
+    """Return the exact system prompt shared by generation, training, and evaluation."""
+    name = "SQLite" if dialect == "sqlite" else "DuckDB"
+    return (
+        f"You are a precise {name} SQL analyst. Write a single valid read-only "
+        f"{name} SELECT query answering the user's question based on the given schema. "
+        "Return ONLY the SQL query inside a ```sql ... ``` code block."
+    )
+
+
+SYSTEM_PROMPT = get_system_prompt("duckdb")
 
 
 def _format_user_prompt(schema_name: str, question: str) -> str:
@@ -68,6 +75,7 @@ def run_stage6(
     cfg: SamplingConfig,
     dedup_cfg: DedupConfig,
     seed: int = 42,
+    dialect: str = "duckdb",
 ) -> tuple[dict[str, list[dict]], dict]:
     """Select diverse verified examples and return SFT, DPO, and RLVR splits."""
     by_prompt: dict[str, list[dict]] = defaultdict(list)
@@ -116,6 +124,7 @@ def run_stage6(
     dpo_train, dpo_val = [], []
     rlvr_rows = []
 
+    sys_prompt = get_system_prompt(dialect)
     for row in selected:
         pid = row["prompt_id"]
         user_prompt = _format_user_prompt(row["schema"], row["question"])
@@ -136,7 +145,7 @@ def run_stage6(
             "complexity_score": row["complexity_score"],
             "deita_score": row["deita_score"],
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt},
                 {"role": "assistant", "content": f"```sql\n{row['sql']}\n```"},
             ],

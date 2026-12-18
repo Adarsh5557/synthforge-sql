@@ -16,6 +16,8 @@ We also compute a transparent, deterministic DEITA-style score:
 
 import json
 import math
+import sqlite3
+import time
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from decimal import Decimal
@@ -25,7 +27,7 @@ from sqlglot import exp
 
 from src.config import VerificationConfig
 from src.io_utils import sha256_text
-from src.schemas import create_connection
+from src.schemas import SCHEMAS, create_connection, get_sqlite_path
 
 
 def _normalize_cell(val) -> object:
@@ -43,30 +45,58 @@ def _normalize_cell(val) -> object:
         return round(val, 4)
     if isinstance(val, (date, datetime)):
         return val.isoformat()
+    if isinstance(val, bytes):
+        return val.decode("utf-8", errors="replace").strip()
     return str(val).strip()
 
 
-def _has_order_by(sql: str) -> bool:
+def _has_order_by(sql: str, dialect: str = "duckdb") -> bool:
     try:
-        tree = sqlglot.parse_one(sql, read="duckdb")
+        tree = sqlglot.parse_one(sql, read=dialect)
         return tree.args.get("order") is not None
     except Exception:
         return False
 
 
-def execute_sql(schema_name: str, sql: str) -> dict:
-    """Execute a read-only SQL query in an isolated in-memory DuckDB instance."""
-    con = create_connection(schema_name)
-    try:
-        raw_rows = con.execute(sql).fetchall()
-    except Exception as exc:
-        return {"ok": False, "error": str(exc).splitlines()[0][:180], "signature": "", "num_rows": 0}
-    finally:
-        con.close()
+def execute_sql(
+    schema_name: str,
+    sql: str,
+    dialect: str = "duckdb",
+    timeout_seconds: float = 2.0,
+    max_rows: int = 10_000,
+) -> dict:
+    """Execute a read-only SQL query in DuckDB (built-in) or SQLite (e.g. Spider)."""
+    sqlite_path = None if schema_name in SCHEMAS else get_sqlite_path(schema_name)
+
+    if sqlite_path is not None:
+        con = sqlite3.connect(f"file:{sqlite_path.as_posix()}?mode=ro", uri=True)
+        # Some Spider databases contain Latin-1 bytes; avoid crashing on UTF-8 decode.
+        con.text_factory = lambda b: b.decode("utf-8", errors="replace")
+        deadline = time.monotonic() + timeout_seconds
+        con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
+        try:
+            cur = con.execute(sql)
+            raw_rows = cur.fetchmany(max_rows + 1)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc).splitlines()[0][:180], "signature": "", "num_rows": 0}
+        finally:
+            con.close()
+    else:
+        con = create_connection(schema_name)
+        try:
+            cur = con.execute(sql)
+            raw_rows = cur.fetchmany(max_rows + 1)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc).splitlines()[0][:180], "signature": "", "num_rows": 0}
+        finally:
+            con.close()
+
+    if len(raw_rows) > max_rows:
+        return {"ok": False, "error": f"too_many_rows (>{max_rows})", "signature": "", "num_rows": 0}
 
     norm_rows = [[_normalize_cell(c) for c in row] for row in raw_rows]
     # Ignore row order unless the query explicitly specifies ORDER BY.
-    if not _has_order_by(sql):
+    if not _has_order_by(sql, dialect=dialect):
         norm_rows.sort(key=lambda r: json.dumps(r, sort_keys=True))
 
     payload = json.dumps(norm_rows, sort_keys=True)
@@ -79,14 +109,14 @@ def execute_sql(schema_name: str, sql: str) -> dict:
     }
 
 
-def score_sql_complexity(sql: str) -> float:
+def score_sql_complexity(sql: str, dialect: str = "duckdb") -> float:
     """Compute a transparent 1.0 - 5.0 SQL complexity score from the parsed AST.
 
     Higher complexity means richer SQL skills (JOINs, GROUP BY, HAVING, CTEs,
     window functions, subqueries, CASE/COALESCE).
     """
     try:
-        tree = sqlglot.parse_one(sql, read="duckdb")
+        tree = sqlglot.parse_one(sql, read=dialect)
     except Exception:
         return 1.0
 
@@ -110,7 +140,7 @@ def score_sql_complexity(sql: str) -> float:
     return round(min(score, 5.0), 2)
 
 
-def run_stage5(rows: list[dict], cfg: VerificationConfig) -> tuple[list[dict], dict]:
+def run_stage5(rows: list[dict], cfg: VerificationConfig, dialect: str = "duckdb") -> tuple[list[dict], dict]:
     """Execute and score every surviving candidate; returns ALL annotated rows.
 
     Keeping both `verified_passed=True` and `verified_passed=False` rows in the
@@ -125,12 +155,17 @@ def run_stage5(rows: list[dict], cfg: VerificationConfig) -> tuple[list[dict], d
     passed_count = 0
     prompt_verified_count = 0
 
-    for pid, group in by_prompt.items():
+    for idx, (pid, group) in enumerate(by_prompt.items(), 1):
         schema = group[0]["schema"]
         gold_sql = (group[0].get("gold_sql") or "").strip()
 
         # Execute every candidate in this prompt group.
-        exec_results = [execute_sql(schema, r["sql"]) for r in group]
+        exec_results = [
+            execute_sql(schema, r["sql"], dialect=dialect, timeout_seconds=cfg.timeout_seconds)
+            for r in group
+        ]
+        if idx % 500 == 0:
+            print(f"    [Stage 5] verified {idx}/{len(by_prompt)} prompt groups...", flush=True)
 
         # Decide the target result signature (either gold_sql or strict-majority consensus).
         target_sig = ""
@@ -138,7 +173,7 @@ def run_stage5(rows: list[dict], cfg: VerificationConfig) -> tuple[list[dict], d
         group_fail_reason = ""
 
         if gold_sql:
-            gold_res = execute_sql(schema, gold_sql)
+            gold_res = execute_sql(schema, gold_sql, dialect=dialect, timeout_seconds=cfg.timeout_seconds)
             verify_mode = "gold_exec"
             if gold_res["ok"]:
                 target_sig = gold_res["signature"]
@@ -193,7 +228,7 @@ def run_stage5(rows: list[dict], cfg: VerificationConfig) -> tuple[list[dict], d
                 passed = False
                 fail_reason = "wrong_result_vs_gold" if gold_sql else "disagreed_with_consensus"
 
-            complexity = score_sql_complexity(row["sql"])
+            complexity = score_sql_complexity(row["sql"], dialect=dialect)
             # Quality: 1.0-5.0 combining verification, consensus strength, and slight bonus for sweet_spot.
             if passed:
                 quality = round(min(5.0, 3.8 + 1.0 * pass_rate + (0.2 if diff_bucket == "sweet_spot" else 0.0)), 2)

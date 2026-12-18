@@ -119,7 +119,7 @@ class LLMClient:
         ) / 1_000_000.0
         self.stats["estimated_cost_usd"] = round(self.stats["estimated_cost_usd"] + cost, 6)
 
-    async def complete_many(self, jobs: list[dict]) -> list[dict]:
+    async def complete_many(self, jobs: list[dict], progress_label: str = "") -> list[dict]:
         """Run a list of chat-completion jobs concurrently with caching & retries.
 
         Each job dict must contain: model, temperature, messages, and optional sample_idx,
@@ -128,13 +128,33 @@ class LLMClient:
         semaphore = asyncio.Semaphore(self.cfg.max_concurrency)
         api_key = os.environ.get(self.cfg.api_key_env, "EMPTY")
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        limits = httpx.Limits(
+            max_connections=self.cfg.max_concurrency + 16,
+            max_keepalive_connections=self.cfg.max_concurrency,
+        )
+        done = 0
+        total = len(jobs)
+        step = max(250, total // 10) if total else 1
+
+        async def _tracked(job: dict) -> dict:
+            nonlocal done
+            res = await self._run_one(http, semaphore, job)
+            done += 1
+            if progress_label and (done % step == 0 or done == total):
+                print(
+                    f"    [{progress_label}] {done}/{total} "
+                    f"(cache_hits={self.stats['cache_hits']}, cost=${self.stats['estimated_cost_usd']:.3f})",
+                    flush=True,
+                )
+            return res
 
         async with httpx.AsyncClient(
             base_url=self.cfg.base_url.rstrip("/"),
             headers=headers,
             timeout=self.cfg.timeout_seconds,
+            limits=limits,
         ) as http:
-            tasks = [self._run_one(http, semaphore, job) for job in jobs]
+            tasks = [_tracked(job) for job in jobs]
             return await asyncio.gather(*tasks)
 
     async def _run_one(self, http: httpx.AsyncClient, sem: asyncio.Semaphore, job: dict) -> dict:

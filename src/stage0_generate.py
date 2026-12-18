@@ -196,22 +196,27 @@ def _build_expansion_messages(seed: dict, topic: dict, difficulty: str, persona:
     ]
 
 
-def _build_sql_messages(schema_name: str, question: str) -> list[dict]:
+def _build_sql_messages(schema_name: str, question: str, dialect: str = "duckdb") -> list[dict]:
+    from src.stage6_sample_split import get_system_prompt
+
     ddl = get_ddl(schema_name)
     return [
-        {
-            "role": "system",
-            "content": (
-                "You are a precise DuckDB SQL analyst. Write a single valid read-only "
-                "SELECT query (or WITH ... SELECT). Return ONLY the SQL query inside "
-                "a ```sql ... ``` code block."
-            ),
-        },
-        {
-            "role": "user",
-            "content": f"Schema:\n{ddl}\n\nQuestion: {question}",
-        },
+        {"role": "system", "content": get_system_prompt(dialect)},
+        {"role": "user", "content": f"Schema:\n{ddl}\n\nQuestion: {question}"},
     ]
+
+
+def _complete_grouped_by_schema(
+    client: LLMClient, jobs: list[dict], schemas: list[str], label: str
+) -> list[dict]:
+    """Send jobs grouped by schema so vLLM prefix caching reuses each DDL's KV cache."""
+    order = sorted(range(len(jobs)), key=lambda i: schemas[i])
+    ordered_jobs = [jobs[i] for i in order]
+    ordered_res = asyncio.run(client.complete_many(ordered_jobs, progress_label=label))
+    restored = [None] * len(jobs)
+    for orig_i, res in zip(order, ordered_res):
+        restored[orig_i] = res
+    return restored
 
 
 def _mock_sql_candidate(good_sql: str, bad_sql: str, prompt_idx: int, cand_idx: int) -> tuple[str, str]:
@@ -236,6 +241,7 @@ def run_stage0(
     taxonomy: dict,
     personas: list[dict],
     client: LLMClient,
+    dialect: str = "duckdb",
 ) -> tuple[list[dict], list[dict], dict]:
     """Run prompt expansion + candidate SQL generation.
 
@@ -295,7 +301,11 @@ def run_stage0(
             }
         )
 
-    exp_results = asyncio.run(client.complete_many(expansion_jobs))
+    exp_schemas = [m["schema"] for m in expansion_meta]
+    if cfg.llm.backend == "mock":
+        exp_results = asyncio.run(client.complete_many(expansion_jobs))
+    else:
+        exp_results = _complete_grouped_by_schema(client, expansion_jobs, exp_schemas, "Expand")
 
     prompts_rows: list[dict] = []
     if cfg.generation.include_seed_prompts:
@@ -339,7 +349,7 @@ def run_stage0(
                 {
                     "model": cfg.llm.teacher_model,
                     "temperature": cfg.llm.teacher_temperature,
-                    "messages": _build_sql_messages(p["schema"], p["question"]),
+                    "messages": _build_sql_messages(p["schema"], p["question"], dialect=dialect),
                     "sample_idx": c_idx,
                     "max_tokens": 384,
                     "mock_response": _mock_sql_candidate(mock_good, mock_bad, p_idx, c_idx),
@@ -347,7 +357,11 @@ def run_stage0(
             )
             sql_meta.append((p, c_idx))
 
-    sql_results = asyncio.run(client.complete_many(sql_jobs))
+    sql_schemas = [p["schema"] for p, _ in sql_meta]
+    if cfg.llm.backend == "mock":
+        sql_results = asyncio.run(client.complete_many(sql_jobs))
+    else:
+        sql_results = _complete_grouped_by_schema(client, sql_jobs, sql_schemas, "GenSQL")
 
     raw_candidates: list[dict] = []
     for (p, c_idx), res in zip(sql_meta, sql_results):

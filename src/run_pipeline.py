@@ -23,11 +23,12 @@ from src.stage2_pii_safety import run_stage2
 from src.stage3_dedup import run_stage3
 from src.stage4_decontaminate import run_stage4
 from src.stage5_verify_score import run_stage5
-from src.stage6_sample_split import SYSTEM_PROMPT, _format_user_prompt, run_stage6
+from src.stage6_sample_split import _format_user_prompt, get_system_prompt, run_stage6
 
 
-def _export_raw_baseline(raw_rows: list[dict], out_path: Path) -> None:
+def _export_raw_baseline(raw_rows: list[dict], out_path: Path, dialect: str = "duckdb") -> None:
     """Save 1 uncurated raw candidate per prompt for the Raw vs Curated ablation."""
+    sys_prompt = get_system_prompt(dialect)
     seen: set[str] = set()
     baseline: list[dict] = []
     for r in raw_rows:
@@ -41,7 +42,7 @@ def _export_raw_baseline(raw_rows: list[dict], out_path: Path) -> None:
                 "prompt_id": pid,
                 "schema": r["schema"],
                 "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": _format_user_prompt(r["schema"], r["question"])},
                     {"role": "assistant", "content": f"```sql\n{r['sql']}\n```"},
                 ],
@@ -59,6 +60,14 @@ def main() -> None:
     parser.add_argument("--model", default=None, help="Override both expansion and teacher model")
     parser.add_argument("--num-prompts", type=int, default=None)
     parser.add_argument("--candidates", type=int, default=None)
+    parser.add_argument("--concurrency", type=int, default=None)
+    parser.add_argument("--no-include-seeds", action="store_true", help="Generate 100% synthetic prompts only")
+    parser.add_argument("--target-sft-size", type=int, default=None)
+    parser.add_argument("--val-ratio", type=float, default=None)
+    parser.add_argument("--diversity-max-cosine", type=float, default=None)
+    parser.add_argument("--dialect", choices=["duckdb", "sqlite"], default="duckdb")
+    parser.add_argument("--spider-dir", default=None, help="Path to downloaded premai-io/spider directory")
+    parser.add_argument("--download-spider", action="store_true", help="Download premai-io/spider into --spider-dir")
     parser.add_argument(
         "--embedding-backend",
         choices=["tfidf", "sentence-transformers"],
@@ -85,18 +94,49 @@ def main() -> None:
         cfg.generation.num_prompts = args.num_prompts
     if args.candidates is not None:
         cfg.generation.candidates_per_prompt = args.candidates
+    if args.concurrency is not None:
+        cfg.llm.max_concurrency = args.concurrency
+    if args.no_include_seeds:
+        cfg.generation.include_seed_prompts = False
+    if args.target_sft_size is not None:
+        cfg.sampling.target_sft_size = args.target_sft_size
+    if args.val_ratio is not None:
+        cfg.sampling.val_ratio = args.val_ratio
+    if args.diversity_max_cosine is not None:
+        cfg.sampling.diversity_max_cosine = args.diversity_max_cosine
     if args.embedding_backend:
         cfg.dedup.embedding_backend = args.embedding_backend
 
+    dialect = "sqlite" if args.spider_dir else args.dialect
     run_dir = Path(cfg.output_dir) / cfg.run_name
     run_dir.mkdir(parents=True, exist_ok=True)
-    print(f"[SynthForge-SQL] Starting run '{cfg.run_name}' (backend={cfg.llm.backend}) -> {run_dir}")
+    print(
+        f"[SynthForge-SQL] Starting run '{cfg.run_name}' "
+        f"(backend={cfg.llm.backend}, dialect={dialect}) -> {run_dir}",
+        flush=True,
+    )
 
-    # Load static YAML inputs.
-    seeds = load_yaml(repo_root / "configs/seeds.yaml")["seeds"]
+    # Load static YAML inputs (or official Spider train/dev splits if --spider-dir is given).
     taxonomy = load_yaml(repo_root / "configs/taxonomy.yaml")
     personas = load_yaml(repo_root / "configs/personas.yaml")["personas"]
     heldout = load_yaml(repo_root / cfg.decontamination.heldout_path)["examples"]
+    if args.spider_dir:
+        from src.spider_data import download_spider, load_spider_splits
+
+        if args.download_spider:
+            download_spider(args.spider_dir)
+        seeds, spider_dev = load_spider_splits(args.spider_dir, seed=cfg.seed)
+        # Decontaminate against Spider dev AND our 25 custom DuckDB queries.
+        heldout = spider_dev + heldout
+        n_tr_dbs = len({s["schema"] for s in seeds})
+        n_va_dbs = len({e["schema"] for e in spider_dev})
+        print(
+            f"  [Spider] Loaded {len(seeds)} train seeds ({n_tr_dbs} DBs) | "
+            f"{len(spider_dev)} held-out dev eval ({n_va_dbs} disjoint DBs)",
+            flush=True,
+        )
+    else:
+        seeds = load_yaml(repo_root / "configs/seeds.yaml")["seeds"]
     save_parquet(seeds, run_dir / "00_seeds.parquet")
 
     funnel: list[dict] = []
@@ -104,18 +144,18 @@ def main() -> None:
     # Stage 0: Prompt Expansion + Candidate Generation
     client = LLMClient(cfg.llm, cfg.cache_path)
     try:
-        prompts_rows, raw_rows, m0 = run_stage0(cfg, seeds, taxonomy, personas, client)
+        prompts_rows, raw_rows, m0 = run_stage0(cfg, seeds, taxonomy, personas, client, dialect=dialect)
         llm_stats = dict(client.stats)
     finally:
         client.close()
     save_parquet(prompts_rows, run_dir / "00_expanded_prompts.parquet")
     save_parquet(raw_rows, run_dir / "01_raw_generated.parquet")
-    _export_raw_baseline(raw_rows, run_dir / "01_raw_sft_baseline.jsonl")
+    _export_raw_baseline(raw_rows, run_dir / "01_raw_sft_baseline.jsonl", dialect=dialect)
     funnel.append(m0)
-    print(f"  Stage 0 (Generate)    : {m0['prompts_total']} prompts -> {m0['output_rows']} raw candidates")
+    print(f"  Stage 0 (Generate)    : {m0['prompts_total']} prompts -> {m0['output_rows']} raw candidates", flush=True)
 
     # Stage 1: Format & Heuristic Filters
-    s1_rows, m1 = run_stage1(raw_rows, cfg.heuristics)
+    s1_rows, m1 = run_stage1(raw_rows, cfg.heuristics, dialect=dialect)
     save_parquet(s1_rows, run_dir / "02_heuristic_clean.parquet")
     funnel.append(m1)
     print(f"  Stage 1 (Heuristics)  : {m1['input_rows']} -> {m1['output_rows']} (dropped {m1['dropped_rows']})")
@@ -147,17 +187,18 @@ def main() -> None:
         f"({m4['dropped_prompts']} leaky prompts dropped)"
     )
 
-    # Stage 5: DuckDB Execution Verification & DEITA Scoring
-    s5_rows, m5 = run_stage5(s4_rows, cfg.verification)
+    # Stage 5: Execution Verification & DEITA Scoring
+    s5_rows, m5 = run_stage5(s4_rows, cfg.verification, dialect=dialect)
     save_parquet(s5_rows, run_dir / "06_verified_scored.parquet")
     funnel.append(m5)
     print(
         f"  Stage 5 (Verify/Score): {m5['passed_rows']}/{m5['input_rows']} candidates passed "
-        f"({m5['verified_prompts']}/{m5['input_prompts']} prompts verified)"
+        f"({m5['verified_prompts']}/{m5['input_prompts']} prompts verified)",
+        flush=True,
     )
 
     # Stage 6: Diversity Sampling & SFT / DPO / RLVR Splitting
-    splits, m6 = run_stage6(s5_rows, cfg.sampling, cfg.dedup, seed=cfg.seed)
+    splits, m6 = run_stage6(s5_rows, cfg.sampling, cfg.dedup, seed=cfg.seed, dialect=dialect)
     save_parquet(splits["sft_train"], run_dir / "07_curated_sft_train.parquet")
     save_parquet(splits["sft_val"], run_dir / "07_curated_sft_val.parquet")
     save_jsonl(splits["sft_train"], run_dir / "07_curated_sft_train.jsonl")

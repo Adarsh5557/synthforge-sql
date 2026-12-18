@@ -33,10 +33,10 @@ FORBIDDEN_AST_TYPES = (
 )
 
 
-def is_safe_readonly_select(sql: str) -> tuple[bool, str]:
-    """Parse SQL with sqlglot and allow ONLY a single read-only SELECT/UNION query."""
+def is_safe_readonly_select(sql: str, dialect: str = "duckdb") -> tuple[bool, str]:
+    """Parse SQL with sqlglot and allow ONLY a single read-only query (SELECT/UNION/INTERSECT/EXCEPT)."""
     try:
-        statements = sqlglot.parse(sql, read="duckdb")
+        statements = sqlglot.parse(sql, read=dialect)
     except sqlglot.errors.ParseError:
         return False, "sql_syntax_error"
 
@@ -45,7 +45,7 @@ def is_safe_readonly_select(sql: str) -> tuple[bool, str]:
         return False, "multi_or_empty_statement"
 
     tree = statements[0]
-    if not isinstance(tree, (exp.Select, exp.Union)):
+    if not isinstance(tree, (exp.Select, exp.Union, exp.Intersect, exp.Except)):
         return False, "not_select_query"
 
     for node_type in FORBIDDEN_AST_TYPES:
@@ -64,7 +64,7 @@ def distinct_ngram_ratio(text: str, n: int = 4) -> float:
     return len(set(ngrams)) / len(ngrams)
 
 
-def run_stage1(rows: list[dict], cfg: HeuristicsConfig) -> tuple[list[dict], dict]:
+def run_stage1(rows: list[dict], cfg: HeuristicsConfig, dialect: str = "duckdb") -> tuple[list[dict], dict]:
     """Filter out malformed or low-signal candidate rows."""
     kept: list[dict] = []
     reasons: Counter[str] = Counter()
@@ -94,7 +94,7 @@ def run_stage1(rows: list[dict], cfg: HeuristicsConfig) -> tuple[list[dict], dic
             reasons["repetition_loop"] += 1
             continue
 
-        ok, ast_reason = is_safe_readonly_select(sql)
+        ok, ast_reason = is_safe_readonly_select(sql, dialect=dialect)
         if not ok:
             reasons[ast_reason] += 1
             continue

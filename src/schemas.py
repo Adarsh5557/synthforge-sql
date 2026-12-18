@@ -5,7 +5,13 @@ rows, zero-match parent rows for LEFT JOINs, ties, and self-references) so execu
 verification actually catches buggy SQL queries.
 """
 
+from pathlib import Path
+
 import duckdb
+
+# Optional registry for external SQLite databases (e.g., Spider's 169 .sqlite files).
+_SQLITE_DB_DIR: Path | None = None
+_SQLITE_DDLS: dict[str, str] = {}
 
 SCHEMAS: dict[str, dict[str, str]] = {
     "ecommerce": {
@@ -278,9 +284,28 @@ INSERT INTO projects VALUES
 }
 
 
+def register_sqlite_dir(db_dir: str | Path, ddls: dict[str, str]) -> None:
+    """Register a folder of `<db_id>/<db_id>.sqlite` files alongside their DDLs."""
+    global _SQLITE_DB_DIR
+    _SQLITE_DB_DIR = Path(db_dir)
+    _SQLITE_DDLS.update(ddls)
+
+
+def get_sqlite_path(schema_name: str) -> Path | None:
+    """Return the path to a registered SQLite database file, if present."""
+    if _SQLITE_DB_DIR is None:
+        return None
+    candidate = _SQLITE_DB_DIR / schema_name / f"{schema_name}.sqlite"
+    return candidate if candidate.exists() else None
+
+
 def get_ddl(schema_name: str) -> str:
-    """Return the CREATE TABLE DDL string for a given database."""
-    return SCHEMAS[schema_name]["ddl"]
+    """Return the CREATE TABLE DDL string for a built-in DuckDB or registered SQLite DB."""
+    if schema_name in SCHEMAS:
+        return SCHEMAS[schema_name]["ddl"]
+    if schema_name in _SQLITE_DDLS:
+        return _SQLITE_DDLS[schema_name]
+    raise KeyError(f"Unknown schema: {schema_name}")
 
 
 def create_connection(schema_name: str) -> duckdb.DuckDBPyConnection:

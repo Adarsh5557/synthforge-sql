@@ -80,12 +80,17 @@ def _plot_distribution(sft_all: list[dict], out_path: Path) -> None:
 
     schema_counts = Counter(r["schema"] for r in sft_all)
     if schema_counts:
-        keys = sorted(schema_counts.keys())
-        vals = [schema_counts[k] for k in keys]
+        top_items = sorted(schema_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
+        keys = [k for k, _ in top_items]
+        vals = [v for _, v in top_items]
         axes[0].bar(keys, vals, color="#2563eb", edgecolor="#0f172a", linewidth=0.6)
-    axes[0].set_title("Curated SFT by Database Schema")
+    n_schemas = len(schema_counts)
+    title = f"Top 12 Curated Schemas (of {n_schemas})" if n_schemas > 12 else "Curated SFT by Database Schema"
+    axes[0].set_title(title)
     axes[0].set_ylabel("Examples")
-    axes[0].tick_params(axis="x", rotation=20)
+    axes[0].tick_params(axis="x", rotation=35, labelsize=8)
+    for lbl in axes[0].get_xticklabels():
+        lbl.set_ha("right")
     axes[0].spines["top"].set_visible(False)
     axes[0].spines["right"].set_visible(False)
 

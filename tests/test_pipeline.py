@@ -1,6 +1,8 @@
 """Unit and end-to-end tests for SynthForge-SQL (runs 100% offline in a few seconds)."""
 
 import asyncio
+import json
+import sqlite3
 from pathlib import Path
 
 from src.config import (
@@ -23,6 +25,7 @@ from src.stage3_dedup import run_stage3
 from src.stage4_decontaminate import run_stage4
 from src.stage5_verify_score import execute_sql, run_stage5, score_sql_complexity
 from src.stage6_sample_split import run_stage6
+from src.spider_data import extract_sqlite_ddl, load_spider_splits
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -190,3 +193,45 @@ def test_extract_sql_and_eval_helper():
     report = evaluate_predictions(heldout, [heldout[0]["gold_sql"], "SELECT 999999"])
     assert report["execution_accuracy"] == 0.5
     assert len(report["failures"]) == 1
+
+
+def test_sqlite_spider_loader_and_readonly_execution(tmp_path: Path):
+    db_root = tmp_path / "database"
+    for name, val in [("train_db", b"Caf\xe9"), ("dev_db", b"Tea")]:
+        folder = db_root / name
+        folder.mkdir(parents=True)
+        con = sqlite3.connect(folder / f"{name}.sqlite")
+        con.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT, qty INTEGER)")
+        con.execute("INSERT INTO items VALUES (1, ?, 10)", (val,))
+        con.commit()
+        con.close()
+
+    # Include 'dk' row that uses dev_db — loader must keep ONLY 'original' and drop dev_db overlap!
+    (tmp_path / "train.json").write_text(
+        json.dumps([
+            {"type": "original", "db_id": "train_db", "question": "List labels", "query": "SELECT label FROM items"},
+            {"type": "dk", "db_id": "dev_db", "question": "Leak row", "query": "SELECT label FROM items"},
+            {"type": "original", "db_id": "dev_db", "question": "Accidental overlap", "query": "SELECT label FROM items"},
+        ]),
+        encoding="utf-8",
+    )
+    (tmp_path / "validation.json").write_text(
+        json.dumps([{"db_id": "dev_db", "question": "Count items", "query": "SELECT COUNT(*) FROM items"}]),
+        encoding="utf-8",
+    )
+
+    ddl = extract_sqlite_ddl(db_root / "train_db" / "train_db.sqlite")
+    assert "CREATE TABLE items" in ddl
+
+    seeds, heldout = load_spider_splits(tmp_path, seed=42)
+    assert [s["schema"] for s in seeds] == ["train_db"]
+    assert [h["schema"] for h in heldout] == ["dev_db"]
+
+    # Non-UTF-8 Latin-1 bytes decode safely without raising OperationalError.
+    res = execute_sql("train_db", "SELECT label, qty FROM items", dialect="sqlite")
+    assert res["ok"] and res["num_rows"] == 1
+
+    # INTERSECT / EXCEPT are allowed as read-only SQLite queries.
+    ok, _ = is_safe_readonly_select("SELECT id FROM items INTERSECT SELECT id FROM items", dialect="sqlite")
+    assert ok
+
