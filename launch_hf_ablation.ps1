@@ -9,6 +9,7 @@ param(
     [int]$TargetSftSize = 1112,
     [string]$Flavor = "a100-large",
     [string]$Timeout = "60m",
+    [switch]$SkipGen,
     [switch]$DryRun
 )
 
@@ -32,7 +33,8 @@ $cliArgs = @(
     "-e", "STUDENT_MODEL=$StudentModel",
     "-e", "NUM_PROMPTS=$NumPrompts",
     "-e", "CANDIDATES=$Candidates",
-    "-e", "TARGET_SFT_SIZE=$TargetSftSize"
+    "-e", "TARGET_SFT_SIZE=$TargetSftSize",
+    "-e", "SKIP_GEN=$(if ($SkipGen) { '1' } else { '0' })"
 )
 if ($DryRun) {
     $cliArgs += "--dry-run"

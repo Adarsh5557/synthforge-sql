@@ -96,7 +96,7 @@ def _generate_with_hf(
         tokenizer.pad_token = tokenizer.eos_token
 
     dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
-    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=dtype, device_map="auto")
+    model = AutoModelForCausalLM.from_pretrained(model_path, dtype=dtype, device_map="auto")
     if adapter_path:
         from peft import PeftModel
 

@@ -77,8 +77,8 @@ def main() -> None:
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--max-samples", type=int, default=None)
     parser.add_argument("--epochs", type=int, default=2)
-    parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--grad-accum", type=int, default=2)
+    parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--grad-accum", type=int, default=4)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--max-len", type=int, default=1536)
     parser.add_argument("--lora-r", type=int, default=16)
@@ -121,7 +121,11 @@ def main() -> None:
 
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, collate_fn=collate)
     dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
-    model = AutoModelForCausalLM.from_pretrained(args.model_name, torch_dtype=dtype, device_map="auto")
+    model = AutoModelForCausalLM.from_pretrained(args.model_name, dtype=dtype, device_map="auto")
+    # Gradient checkpointing cuts peak activation VRAM dramatically (especially with Qwen's 152k vocab).
+    model.config.use_cache = False
+    model.gradient_checkpointing_enable()
+    model.enable_input_require_grads()
     lora_cfg = LoraConfig(
         r=args.lora_r,
         lora_alpha=args.lora_r * 2,
