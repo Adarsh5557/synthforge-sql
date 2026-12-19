@@ -240,3 +240,54 @@ def test_sqlite_spider_loader_and_readonly_execution(tmp_path: Path):
     assert not ok_bad and reason == "sql_syntax_error"
     assert extract_sql("```sql\nSELECT 1 FROM items") == "SELECT 1 FROM items"
 
+
+def test_stage6_stratified_prevents_hard_only_skew():
+    easy_qs = [
+        "Count active shoppers in Bengaluru",
+        "List product names in Lighting category",
+        "Show earliest customer signup date",
+        "Find minimum unit price in catalog",
+        "Count cancelled orders last month",
+        "Show distinct customer cities",
+    ]
+    hard_qs = [
+        "Rank department engineers by total bonus",
+        "Find managers whose direct reports outearn peers",
+        "Compare active project budgets across teams",
+        "Compute salary percentile within each division",
+        "List departments with zero active projects",
+        "Identify top paid employee per office",
+    ]
+    rows = []
+    # 6 easy verified prompts + 6 hard verified prompts, target=6 with 50/50 ratios -> must pick 3 easy + 3 hard!
+    for i, (eq, hq) in enumerate(zip(easy_qs, hard_qs)):
+        rows.append({
+            "prompt_id": f"e{i}", "candidate_idx": 0, "schema": "ecommerce",
+            "topic": "t", "difficulty": "easy", "difficulty_bucket": "easy_all_pass",
+            "source": "expanded", "question": eq,
+            "sql": f"SELECT COUNT(*) FROM customers WHERE customer_id = {i}",
+            "verified_passed": True, "failure_reason": "", "pass_rate": 1.0,
+            "quality_score": 4.8, "complexity_score": 1.4, "deita_score": 6.72,
+            "result_signature": f"se{i}",
+        })
+        rows.append({
+            "prompt_id": f"h{i}", "candidate_idx": 0, "schema": "hr",
+            "topic": "t", "difficulty": "hard", "difficulty_bucket": "sweet_spot",
+            "source": "expanded", "question": hq,
+            "sql": f"SELECT e.emp_name FROM employees e JOIN salaries s ON e.emp_id = s.emp_id WHERE e.emp_id = {i}",
+            "verified_passed": True, "failure_reason": "", "pass_rate": 0.75,
+            "quality_score": 4.75, "complexity_score": 3.5, "deita_score": 16.6,
+            "result_signature": f"sh{i}",
+        })
+
+    splits, metrics = run_stage6(
+        rows,
+        SamplingConfig(target_sft_size=6, selection_strategy="stratified", val_ratio=0.0, diversity_max_cosine=0.95),
+        DedupConfig(embedding_backend="tfidf"),
+        bucket_ratios={"easy": 0.5, "medium": 0.0, "hard": 0.5},
+    )
+    picked_easy = sum(1 for r in splits["sft_train"] if r["prompt_id"].startswith("e"))
+    picked_hard = sum(1 for r in splits["sft_train"] if r["prompt_id"].startswith("h"))
+    assert metrics["selection_strategy"] == "stratified"
+    assert picked_easy == 3 and picked_hard == 3
+

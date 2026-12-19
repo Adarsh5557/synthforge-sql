@@ -175,6 +175,24 @@ if [ ! -f "${RUN_DIR}/eval_curated.json" ]; then
     --spider-dir "${SPIDER_DIR}" \
     --batch-size 64 \
     --output-json "${RUN_DIR}/eval_curated.json"
+  upload_run
+fi
+
+if [ -f "${RUN_DIR}/07_curated_sft_v2_train.jsonl" ] && [ ! -f "${RUN_DIR}/eval_curated_v2.json" ]; then
+  echo "=== Running Round 2: Curated v2 (complexity-stratified, 1,000 rows) ==="
+  python -m src.train_ablation \
+    --model-name "${STUDENT_MODEL}" \
+    --train-jsonl "${RUN_DIR}/07_curated_sft_v2_train.jsonl" \
+    --max-samples 1000 \
+    --epochs 2 --batch-size 4 --grad-accum 4 --lr 1e-4 --seed 42 \
+    --output-dir checkpoints/curated_v2
+  cp checkpoints/curated_v2/train_metrics.json "${RUN_DIR}/train_curated_v2.json"
+  python -m src.eval_sql \
+    --model-path "${STUDENT_MODEL}" \
+    --adapter-path checkpoints/curated_v2 \
+    --spider-dir "${SPIDER_DIR}" \
+    --batch-size 64 \
+    --output-json "${RUN_DIR}/eval_curated_v2.json"
 fi
 
 echo "=== [6/6] Plotting ablation comparison & uploading final artifacts ==="

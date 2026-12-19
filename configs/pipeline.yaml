@@ -69,7 +69,8 @@ verification:
 
 # Stage 6: Diversity Sampling & Splitting
 sampling:
-  target_sft_size: 200                   # max SFT examples to keep after DEITA diversity selection
+  target_sft_size: 200                   # max SFT examples to keep after diversity selection
+  selection_strategy: "stratified"       # "stratified" avoids JOIN/complexity skew; "deita" ranks by Q x C
   diversity_max_cosine: 0.85             # only add a prompt if similarity to already-picked prompts < this
   val_ratio: 0.15                        # 15% validation split (grouped by prompt so train/val never leak!)
   dpo_max_length_ratio: 2.5              # avoid DPO pairs where chosen is wildly longer than rejected

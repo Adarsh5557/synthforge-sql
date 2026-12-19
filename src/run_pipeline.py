@@ -63,6 +63,7 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=None)
     parser.add_argument("--no-include-seeds", action="store_true", help="Generate 100% synthetic prompts only")
     parser.add_argument("--target-sft-size", type=int, default=None)
+    parser.add_argument("--selection-strategy", choices=["deita", "stratified"], default=None)
     parser.add_argument("--val-ratio", type=float, default=None)
     parser.add_argument("--diversity-max-cosine", type=float, default=None)
     parser.add_argument("--dialect", choices=["duckdb", "sqlite"], default="duckdb")
@@ -100,6 +101,8 @@ def main() -> None:
         cfg.generation.include_seed_prompts = False
     if args.target_sft_size is not None:
         cfg.sampling.target_sft_size = args.target_sft_size
+    if args.selection_strategy is not None:
+        cfg.sampling.selection_strategy = args.selection_strategy
     if args.val_ratio is not None:
         cfg.sampling.val_ratio = args.val_ratio
     if args.diversity_max_cosine is not None:

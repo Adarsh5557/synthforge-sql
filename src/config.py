@@ -65,6 +65,7 @@ class VerificationConfig(BaseModel):
 
 class SamplingConfig(BaseModel):
     target_sft_size: int = Field(default=200, ge=1)
+    selection_strategy: Literal["deita", "stratified"] = "stratified"
     diversity_max_cosine: float = 0.85
     val_ratio: float = Field(default=0.15, ge=0.0, lt=0.5)
     dpo_max_length_ratio: float = 2.5

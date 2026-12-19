@@ -20,9 +20,10 @@ def main() -> None:
     run_dir = Path(args.run_dir)
     entries = [
         ("Base\n(0-shot)", run_dir / "eval_base.json"),
-        ("Raw SFT\n(1,000 rows)", run_dir / "eval_raw_1000.json"),
-        ("Raw SFT\n(All rows)", run_dir / "eval_raw_all.json"),
-        ("Curated SFT\n(~1,000 rows)", run_dir / "eval_curated.json"),
+        ("Raw SFT\n(1,000)", run_dir / "eval_raw_1000.json"),
+        ("Raw SFT\n(2,600)", run_dir / "eval_raw_all.json"),
+        ("Curated v1\n(1k top-Q×C)", run_dir / "eval_curated.json"),
+        ("Curated v2\n(1k stratified)", run_dir / "eval_curated_v2.json"),
     ]
 
     labels, exec_accs, valid_rates = [], [], []
@@ -39,7 +40,7 @@ def main() -> None:
 
     x = np.arange(len(labels))
     w = 0.36
-    fig, ax = plt.subplots(figsize=(8.6, 4.5))
+    fig, ax = plt.subplots(figsize=(10.0, 4.6))
     b1 = ax.bar(x - w / 2, exec_accs, w, label="Execution Accuracy (%)", color="#059669", edgecolor="#0f172a", linewidth=0.6)
     b2 = ax.bar(x + w / 2, valid_rates, w, label="Valid SQL Rate (%)", color="#2563eb", edgecolor="#0f172a", linewidth=0.6)
 
